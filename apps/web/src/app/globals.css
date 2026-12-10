@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+/*
+ * One set of colour roles for the whole app. Components use the role names
+ * (bg-surface, text-ink-2, border-line, bg-accent ...) and never raw colours,
+ * so light and dark mode are defined once, here.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f0f0ec;
+  --line: #e3e3dd;
+  --line-strong: #cdcdc5;
+  --ink: #1b1b18;
+  --ink-2: #53534c;
+  --ink-3: #6f6f67;
+  --accent: #0f766e;
+  --accent-strong: #0b5f58;
+  --accent-soft: #e3f3f0;
+  --accent-ink: #0b5f58;
+  --on-accent: #ffffff;
+  --ok: #15803d;
+  --warn-soft: #fdf4d7;
+  --warn-line: #f1d48a;
+  --warn-ink: #8a4b08;
+  --danger: #b42318;
+  --danger-soft: #fdeeec;
+  --danger-line: #f6c9c4;
+  --on-danger: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #121211;
+    --surface: #1b1b19;
+    --surface-2: #262623;
+    --line: #30302c;
+    --line-strong: #4a4a44;
+    --ink: #eeeeea;
+    --ink-2: #bdbdb5;
+    --ink-3: #96968e;
+    --accent: #2bb5a6;
+    --accent-strong: #44cdbd;
+    --accent-soft: #12332f;
+    --accent-ink: #7fe0d3;
+    --on-accent: #06211e;
+    --ok: #4ade80;
+    --warn-soft: #36290c;
+    --warn-line: #6b5113;
+    --warn-ink: #f5c765;
+    --danger: #f97066;
+    --danger-soft: #3a1512;
+    --danger-line: #6e2520;
+    --on-danger: #2a0906;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-warn-ink: var(--warn-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-on-danger: var(--on-danger);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --animate-rise: rise 0.28s ease-out both;
+  --animate-dot: dot 1.2s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
