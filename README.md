@@ -2,6 +2,10 @@
 
 Sign up, upload your own documents, and ask questions about them. Every answer shows the passages it came from, and the app says "I couldn't find an answer" when the documents do not contain one.
 
+**Live:** https://web-production-08a10578.up.railway.app (sign up with any email; nothing is sent to it)
+
+The live copy runs on Railway's free plan as the same three containers as `docker compose`: database, API and web. It may sleep when idle, so the first request can be slow.
+
 Stack: TypeScript throughout, Next.js and Tailwind on the frontend, Express on the backend, Postgres with pgvector as the only datastore.
 
 ## Run it
@@ -50,7 +54,7 @@ question ─► rewrite follow-up ─► hybrid search ─► model drafts answe
 
 **Ingestion.** A PDF is read as positioned text fragments. Lines, table cells, headings and two-column pages are rebuilt from those positions, so no model ever retypes a number. Running headers and page numbers are removed, and a table that continues on the next page is joined into one table. The text is then cut into passages of about 1,400 characters that respect section and paragraph boundaries. A long table is cut between rows, and every piece repeats the header row. Each passage keeps its page numbers and section heading. TXT and Markdown are supported too. Processing runs in a background worker that uses a Postgres table as its queue.
 
-**Search.** Each question is searched two ways: by meaning (vector similarity) and by exact words (Postgres full-text search, with rare words such as `SKU-1237` weighted above common ones). The two result lists are merged with reciprocal rank fusion and the top 8 passages go to the model. The query filters by user id and by "current version only" in SQL.
+**Search.** Each question is searched two ways: by meaning (vector similarity) and by exact words (Postgres full-text search, with rare words such as `SKU-1237` weighted above common ones). The two result lists are merged with reciprocal rank fusion and the top 8 passages go to the model; the best two of each search always get a place, so an exact match is never crowded out. The query filters by user id and by "current version only" in SQL.
 
 **Answering.** The model receives the question and the 8 passages and must return JSON: a list of statements, each with the passage it relies on and an exact quote from it. It can also return "not found".
 
@@ -100,7 +104,7 @@ question ─► rewrite follow-up ─► hybrid search ─► model drafts answe
 
 1. **A real quote under a wrong statement.** Verification proves the quote exists in the passage. It does not prove the statement follows from it. A model could quote the correct table row and still state the wrong column's value. The figure check catches numbers that are not in the cited passage, not numbers taken from the wrong cell. The mitigation is that the quote is one click away from every statement.
 2. **Table extraction on unusual layouts.** Merged cells, rotated text, or tables drawn as images can come out wrong without any error. The tests cover regular tables, wrapped cells and page breaks only.
-3. **The free model tier.** It is sometimes overloaded; the app retries, falls back to a second model, and otherwise returns "try again" instead of an answer. More importantly, passages relevant to each question are sent to Google, and free-tier terms may allow that content to be used to improve Google's products. Real private documents need a paid key or a different provider. I did not verify the current terms.
+3. **The free model tier.** It is sometimes overloaded or over its usage limit. The app gives each question a fixed time budget, falls back to a second model, skips a model for five minutes once it reports being over its limit, and otherwise returns "try again" instead of an answer. When the main model is unavailable, answers come from the smaller one. More importantly, passages relevant to each question are sent to Google, and free-tier terms may allow that content to be used to improve Google's products. Real private documents need a paid key or a different provider. I did not verify the current terms.
 4. **Deletion stops at the database.** A delete removes every row in one transaction. Database backups, write-ahead logs and anything the model provider retains are outside it.
 5. **One process does everything.** Parsing and embedding run inside the API process. Several large uploads at once will slow down answers for everyone. Hosts with less than 1 GB of memory may not fit the embedding model.
 
@@ -109,7 +113,7 @@ question ─► rewrite follow-up ─► hybrid search ─► model drafts answe
 Built with Claude Code.
 
 - [CLAUDE.md](CLAUDE.md) is the standing brief every AI session worked under: the six product rules, the layout, and working rules such as "read the installed framework docs before writing code" and "a feature touching privacy, versions or deletion ships with a test that would fail if the rule broke".
-- [AI_NOTES.md](AI_NOTES.md) records five places where the AI was wrong and how each was caught. The first is the one I would point to: the header and footer remover silently deleted rows from long tables, and a test written before the code was trusted caught it.
+- [AI_NOTES.md](AI_NOTES.md) records six places where the AI was wrong and how each was caught. The first is the one I would point to: the header and footer remover silently deleted rows from long tables, and a test written before the code was trusted caught it.
 
 ## Things to try
 

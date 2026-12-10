@@ -51,3 +51,16 @@ This project was built with Claude Code. The standing instructions it worked und
 **How it was caught.** While checking the redesigned interface in a browser, with three sample files uploaded instead of one. The same question had been answered correctly an hour earlier, so the result was investigated instead of blamed on the model: a script printed the rank of the right passage (8th by meaning, 9th after merging) and showed the model was never given it.
 
 **What changed.** The keyword ranking now weights each word of the question by how few of the user's passages contain it, and scores a passage by the sum of the weights of the words it has. The rare code now decides the ranking. A new test uploads a 1,200-row table plus two other documents, gives the search an unhelpful embedding on purpose, and requires the passage with the code to be in the top three. It failed before the change. Re-checked in the running app: six questions in one conversation, across four documents, all answered correctly.
+
+**A second hole, found an hour later.** The new test turned out to pass or fail depending on the order the database returned ties in, which showed the merge step had its own flaw. Reciprocal rank fusion scores a passage by its rank in each list. The single best keyword match, if it was not also among the 30 nearest by meaning, scored below any passage that was merely mediocre in both lists. In a long table that is exactly the row asked for. The top two passages of each search are now always passed to the model. The test was rewritten to be deterministic: it points the meaning search directly away from the wanted passage, fails without the guarantee and passes with it.
+
+## 6. A slow model could outlast the web proxy and turn into a bare error
+
+**What the AI wrote.** Each call to the answering model was allowed 60 seconds, with two tries on the main model and two on the fallback: up to four minutes for one question.
+
+**Why it was wrong.** The web app forwards requests to the API and gives up after 30 seconds. Locally the model either answered in a few seconds or refused at once, so the mismatch never showed. On the deployed server the main model, over its free usage limit, sometimes did not reply at all. The first live question hung for 30 seconds and ended as "Internal Server Error", with nothing in the API log, because the API was still waiting.
+
+**How it was caught.** By testing the deployed site end to end instead of stopping at "all services started". Upload and processing worked; only asking a question failed. A step timer added to the chat route (names and durations only, never content) showed the time was going to the model call.
+
+**What changed.** All tries for one question now share a 20-second budget and a single call gets 12 seconds, so a model that does not answer ends in "the answering service is busy, try again" instead of a proxy error. A model that reports being over its limit, or does not reply in time, is skipped for five minutes when another model can do the work. On the live site the same question went from a 30-second error to a correct answer, and follow-up questions answered in about a second through the fallback model.
+
