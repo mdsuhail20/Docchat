@@ -29,6 +29,8 @@ const COLUMNS = "c.id, c.document_id, d.title, v.version_no, c.page_start, c.pag
 const CANDIDATES = 30;
 /** Standard constant for reciprocal rank fusion. */
 const RRF_K = 60;
+/** The best few passages of each search are always passed on, whatever the other search thinks of them. */
+const GUARANTEED_PER_SEARCH = 2;
 
 /**
  * Finds the passages most relevant to a question among the user's current
@@ -41,6 +43,11 @@ const RRF_K = 60;
  *    those two words.
  * Each passage scores 1 / (60 + rank) in each list it appears in, so one that
  * both searches like ranks above one that only a single search likes.
+ *
+ * That rule alone has a hole: the single best keyword match, if it is not
+ * also among the nearest by meaning, scores below any passage that is merely
+ * mediocre in both lists. In a long table that is exactly the row asked for.
+ * So the top two of each search always get a place.
  */
 export async function searchPassages(
   db: Db,
@@ -104,8 +111,20 @@ export async function searchPassages(
     });
   }
 
-  return [...scores.values()]
-    .sort((a, b) => b.score - a.score)
+  const guaranteed = new Set(
+    [byMeaning.rows, byKeyword.rows].flatMap((rows) => rows.slice(0, GUARANTEED_PER_SEARCH).map((row) => row.id)),
+  );
+  const ranked = [...scores.values()].sort((a, b) => b.score - a.score);
+  const open = Math.max(0, limit - guaranteed.size);
+  const others = new Set(
+    ranked
+      .filter((entry) => !guaranteed.has(entry.row.id))
+      .slice(0, open)
+      .map((entry) => entry.row.id),
+  );
+
+  return ranked
+    .filter((entry) => guaranteed.has(entry.row.id) || others.has(entry.row.id))
     .slice(0, limit)
     .map(({ row }) => ({
       chunkId: row.id,

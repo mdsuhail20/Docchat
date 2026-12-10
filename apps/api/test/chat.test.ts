@@ -151,13 +151,23 @@ test("a rare code in the question finds its passage among many look-alike passag
   const userId = (await app.db.query<{ id: string }>("select id from users where email = $1", ["ada@example.com"])).rows[0]?.id;
   assert.ok(userId);
 
-  // The embedding is of unrelated text, so only the keyword search can find the row.
-  const unhelpful = await fakeEmbedder.embedQuery("zebra crossing weather");
+  // Make the meaning search as unhelpful as it can be: the query vector points
+  // directly away from the wanted passage, so that passage is the farthest of
+  // all and is missing from the meaning search's list. Only the keyword search
+  // can find the row.
+  const wanted = (
+    await app.db.query<{ content: string }>("select content from chunks where user_id = $1 and content like $2", [
+      userId,
+      "%SKU-1837 |%",
+    ])
+  ).rows[0]?.content;
+  assert.ok(wanted);
+  const unhelpful = (await fakeEmbedder.embedQuery(wanted)).map((value) => -value);
   const passages = await searchPassages(app.db, userId, "What is the unit price of SKU-1837?", unhelpful);
   assert.equal(passages.length, 8);
   assert.ok(
-    passages.slice(0, 3).some((passage) => passage.content.includes("SKU-1837 |")),
-    "the one passage containing the code must be near the top, not lost among passages that only share common words",
+    passages.some((passage) => passage.content.includes("SKU-1837 |")),
+    "the one passage containing the code must reach the model, not be lost among passages that only share common words",
   );
 });
 
