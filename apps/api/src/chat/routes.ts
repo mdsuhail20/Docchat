@@ -75,6 +75,21 @@ export function chatRouter({ db, embedder, chatModel }: ChatDeps): Router {
         .map((message) => ({ role: message.role, text: message.content }));
     }
 
+    // How long each step took, for the server log. Only names and durations
+    // are recorded: never the question, the passages, or the answer.
+    const timings: string[] = [];
+    let step = "start";
+    const timed = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+      step = name;
+      const began = Date.now();
+      try {
+        return await work();
+      } finally {
+        timings.push(`${name}=${Date.now() - began}ms`);
+      }
+    };
+    const slow = setTimeout(() => console.error(`chat: still running after 20s, in step "${step}"`), 20_000);
+
     let answer: VerifiedAnswer;
     let answerText: string;
     try {
@@ -88,20 +103,29 @@ export function chatRouter({ db, embedder, chatModel }: ChatDeps): Router {
         // or a deleted document that happens to be in the chat history.
         const standalone =
           history.length > 0
-            ? await chatModel.rewriteQuestion(history, body.question).catch(() => body.question)
+            ? await timed("rewrite", () => chatModel.rewriteQuestion(history, body.question).catch(() => body.question))
             : body.question;
-        const passages = await searchPassages(db, user.id, standalone, await embedder.embedQuery(standalone));
+        const queryEmbedding = await timed("embed", () => embedder.embedQuery(standalone));
+        const passages = await timed("search", () => searchPassages(db, user.id, standalone, queryEmbedding));
         answer =
           passages.length === 0
             ? { kind: "not_found", segments: [], removedCount: 0 }
-            : verifyAnswer(await chatModel.answer(standalone, passages), passages, `${body.question} ${standalone}`);
+            : verifyAnswer(
+                await timed("model", () => chatModel.answer(standalone, passages)),
+                passages,
+                `${body.question} ${standalone}`,
+              );
         answerText =
           answer.kind === "answered" ? answer.segments.map((segment) => segment.text).join(" ") : NOT_FOUND_TEXT;
       }
     } catch (error) {
+      console.error(`chat: failed in step "${step}" (${timings.join(" ")})`);
       if (error instanceof ModelUnavailableError) throw new HttpError(503, error.message);
       throw error;
+    } finally {
+      clearTimeout(slow);
     }
+    console.log(`chat: ${answer.kind} (${timings.join(" ")})`);
 
     const savedId = await saveExchange(db, user.id, conversationId, body.question, answer, answerText);
     if (!savedId) throw new HttpError(404, "Conversation not found");

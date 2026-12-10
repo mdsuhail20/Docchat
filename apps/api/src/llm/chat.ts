@@ -104,7 +104,17 @@ export function buildAnswerPrompt(question: string, passages: Passage[]): string
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
-const REQUEST_TIMEOUT_MS = 60_000;
+/** The longest a single model call may take. */
+const REQUEST_TIMEOUT_MS = 12_000;
+// Time allowed for all tries of one step. Together they stay under the 30
+// seconds after which the web proxy gives up, so a slow or unreachable model
+// ends in a clear "try again" message and never in a bare proxy error.
+const REWRITE_BUDGET_MS = 6_000;
+const ANSWER_BUDGET_MS = 20_000;
+// A model that was over its usage limit, or did not reply in time, is skipped
+// for this long when another model can do the work. Without this, every
+// question would first wait on a model that is known to be unavailable.
+const REST_MS = 5 * 60_000;
 
 export interface GeminiOptions {
   apiKey: string;
@@ -116,15 +126,21 @@ export interface GeminiOptions {
 
 export function createGeminiChatModel(options: GeminiOptions): ChatModel {
   const ai = new GoogleGenAI({ apiKey: options.apiKey });
+  const restingUntil = new Map<string, number>();
 
   async function generate(
     models: string[],
-    request: { system: string; user: string; json: boolean; maxOutputTokens: number },
+    request: { system: string; user: string; json: boolean; maxOutputTokens: number; budgetMs: number },
   ): Promise<string> {
     let lastStatus = 0;
+    const deadline = Date.now() + request.budgetMs;
     for (const [index, model] of models.entries()) {
+      const isLast = index === models.length - 1;
+      if (!isLast && (restingUntil.get(model) ?? 0) > Date.now()) continue;
       // Each model gets two tries before moving to the next one.
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        const remaining = deadline - Date.now();
+        if (remaining < 1_500) throw new ModelUnavailableError();
         try {
           const response = await ai.models.generateContent({
             model,
@@ -132,7 +148,7 @@ export function createGeminiChatModel(options: GeminiOptions): ChatModel {
             config: {
               systemInstruction: request.system,
               maxOutputTokens: request.maxOutputTokens,
-              abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+              abortSignal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, remaining)),
               ...(request.json
                 ? { responseMimeType: "application/json", responseJsonSchema: DRAFT_JSON_SCHEMA }
                 : {}),
@@ -147,6 +163,12 @@ export function createGeminiChatModel(options: GeminiOptions): ChatModel {
           // Only the status is logged. Prompts contain document text and never go to logs.
           console.error(`model call failed: model=${model} status=${lastStatus || "network"}`);
           if (!retryable) throw new ModelUnavailableError("The answering service rejected the request.");
+          // Over the usage limit, or no reply in time: asking the same model
+          // again straight away will not help, so move on and let it rest.
+          if (lastStatus === 429 || lastStatus === 0) {
+            restingUntil.set(model, Date.now() + REST_MS);
+            break;
+          }
         }
         if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1200 * (index + 1)));
       }
@@ -168,6 +190,7 @@ export function createGeminiChatModel(options: GeminiOptions): ChatModel {
         user: `Conversation so far:\n${transcript}\n\nLatest question: ${question}`,
         json: false,
         maxOutputTokens: 2000,
+        budgetMs: REWRITE_BUDGET_MS,
       });
       const rewritten = text.trim().replace(/^["']|["']$/g, "");
       return rewritten === "" || rewritten.length > 600 ? question : rewritten;
@@ -179,6 +202,7 @@ export function createGeminiChatModel(options: GeminiOptions): ChatModel {
         user: buildAnswerPrompt(question, passages),
         json: true,
         maxOutputTokens: 8000,
+        budgetMs: ANSWER_BUDGET_MS,
       });
       let parsed: unknown;
       try {
